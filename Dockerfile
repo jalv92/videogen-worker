@@ -43,7 +43,8 @@ RUN grep -q 'node_id="LTXVDualCFGGuider"' /comfyui/comfy_extras/nodes_lt.py && g
 # dependencia no importa, el build falla aqui (barato) en vez del worker (caro).
 RUN cd /comfyui && python main.py --cpu --quick-test-for-ci
 
-# 5) Models (~40 GB of LTX-2.5) via Xet, in parallel.
-ENV HF_XET_HIGH_PERFORMANCE=1
-COPY download_models.sh /tmp/download_models.sh
-RUN bash /tmp/download_models.sh
+# 5) No models in the image (RunPod's GitHub builds allow 30 minutes): link_models.sh takes them from the
+#    endpoint's cached model, or downloads them, when the worker starts.
+COPY link_models.sh /link_models.sh
+RUN chmod +x /link_models.sh && bash -n /link_models.sh
+CMD ["/link_models.sh"]
