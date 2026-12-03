@@ -1,4 +1,4 @@
-# Worker serverless de ComfyUI para RunPod: video (LTX-2.3) e imagen (Krea 2).
+# ComfyUI serverless worker for RunPod: video (LTX-2.5, text/image/first-last-frame to video) and image (Krea 2).
 # Modelos horneados -> funciona con GPUs de todo el mundo, sin descargar en cada arranque.
 #
 # La imagen base tiene DOS entornos python; ComfyUI corre en /opt/venv (PATH lo
@@ -12,7 +12,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2
  && rm -rf /var/lib/apt/lists/*
 
 # transformers 4.57.6 EXIGE huggingface_hub<1.0 (con >=1.0 'import transformers' aborta).
-RUN printf 'transformers==4.57.6\nhuggingface_hub>=0.34,<1.0\nnumpy<2\n' > /tmp/constraints.txt
+# torch is pinned to the version already in /opt/venv so no requirement (comfy-kitchen, comfy-aimdo) can swap the cu128 build.
+RUN printf 'transformers==4.57.6\nhuggingface_hub>=0.34,<1.0\nnumpy<2\n' > /tmp/constraints.txt \
+ && python -c "import torch,torchvision,torchaudio;print('torch=='+torch.__version__);print('torchvision=='+torchvision.__version__);print('torchaudio=='+torchaudio.__version__)" >> /tmp/constraints.txt \
+ && cat /tmp/constraints.txt
 
 # 1) ComfyUI -> master (para 'krea2'). torch se FILTRA de requirements para
 #    conservar el 2.11+cu128 (sm_120) de /opt/venv. Constraints evitan que
@@ -40,11 +43,13 @@ RUN pip install --no-cache-dir "huggingface_hub[hf_xet]>=0.34,<1.0" "transformer
 RUN python -c "import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda); assert torch.version.cuda=='12.8', 'torch no cu128: '+str(torch.version.cuda); v=tuple(int(x) for x in torch.__version__.split('+')[0].split('.')[:2]); assert v>=(2,7), 'torch<2.7: '+torch.__version__"
 RUN python -c "import huggingface_hub as h; assert int(h.__version__.split('.')[0])==0, 'hub 1.x: '+h.__version__; import transformers as t; print('OK transformers', t.__version__, 'hub', h.__version__)"
 RUN grep -q 'KREA2' /comfyui/comfy/sd.py && echo "OK krea2 en el core"
+# LTX-2.5 nodes (first/last-frame guides and the dual CFG guider) are in the core.
+RUN grep -q 'node_id="LTXVDualCFGGuider"' /comfyui/comfy_extras/nodes_lt.py && grep -q 'node_id="LTXVAddGuide"' /comfyui/comfy_extras/nodes_lt.py && echo "OK LTX-2.5 nodes"
 # Carga TODOS los nodos (core + GGUF + KJNodes) en CPU y sale: si algun nodo o
 # dependencia no importa, el build falla aqui (barato) en vez del worker (caro).
 RUN cd /comfyui && python main.py --cpu --quick-test-for-ci
 
-# 5) Modelos (~50 GB) via Xet.
+# 5) Models (~59 GB: LTX-2.5 ~40, Krea 2 ~19) via Xet.
 ENV HF_XET_HIGH_PERFORMANCE=1
 COPY download_models.sh /tmp/download_models.sh
 RUN bash /tmp/download_models.sh
